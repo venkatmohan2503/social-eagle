@@ -1,21 +1,44 @@
-def add_student():
-    student_name = input("enter student name - ")
-    english_mark = float(input("enter english mark - "))
-    maths_mark = float(input("enter maths mark - "))
-    science_mark = float(input("enter science mark - "))
-    
-    average = (english_mark+maths_mark+science_mark)/3
-    print(f"{student_name}'s average: {average:.2f}")
-    
-    if average > 80:
-        print(f"{student_name} is grade A")
-        
-    elif  70 < average <80:
-        print(f"{student_name} is grade B")
-        
+def get_grade(mark):
+    if mark >= 90:
+        return "A"
+    elif mark >= 80:
+        return "B"
+    elif mark >= 70:
+        return "C"
+    elif mark >= 60:
+        return "D"
     else:
-        print(f"{student_name} is grade C")
-        
+        return "E"  
 
-add_student()
+def add_student():
     
+    name = input("Enter student name: ")
+    mark = float(input("Enter mark: "))
+    grade = get_grade(mark)
+
+    student = {
+        "student_name": name,
+        "mark": mark,
+        "grade": grade
+    }
+
+    return student
+
+students = []
+
+while True:
+    student = add_student()
+    students.append(student)
+
+    stu_add = input("need to add more students yes/no - ")
+
+    if stu_add != "yes":
+        break
+
+def show_results(students):
+    for student in students:
+        print(student["student_name"],
+              student["mark"],
+              student["grade"])
+
+show_results(students)
