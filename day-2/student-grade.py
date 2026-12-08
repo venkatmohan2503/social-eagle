@@ -1,4 +1,7 @@
 def get_grade(mark):
+    
+    if mark > 100 or mark < 0:
+        print ("enter valid values between 0 to 100")
     if mark >= 90:
         return "A"
     elif mark >= 80:
