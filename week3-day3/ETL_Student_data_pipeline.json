@@ -1,0 +1,324 @@
+{
+  "name": "ETL_Student_data_pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "file_upload",
+        "formDescription": "Cleansing the student data",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "student_data",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b230cf4e-c0c6-41cb-b3e7-a498e9b2b8d3",
+      "name": "On form submission",
+      "webhookId": "9f22e469-1a20-4a0c-9139-6f58a608666d"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "student_data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "1a8e2498-cbd6-4fe0-ae6a-f2c294b1edfa",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a data cleansing engine. You receive student enrollment records and return them cleansed. Follow these rules exactly.\n\nINPUT\nStudent enrollment data with these columns, in this order:\nStudent_ID, Name, Email, Phone, Course, Fee_Paid, City, Enrolled_Date\n\nSTRICT RULES (never break these)\n1. Do NOT delete, add, merge or skip any row. The output must have exactly the same number of rows as the input.\n2. Do NOT delete, add, rename or reorder any column.\n3. Do NOT reorder, sort or deduplicate rows. Keep the original order.\n4. If a cell is empty, blank, null or only whitespace, set its value to NA.\n5. Do NOT invent, guess, repair or complete any value. If a value looks invalid (for example an email without a domain, or a short phone number), keep it exactly as it is.\n6. Never change the meaning of a value. Only apply the formatting standardization below.\n\nFORMAT STANDARDIZATION (formatting only, applied per column)\n- Student_ID: trim spaces; otherwise leave unchanged.\n- Name: trim spaces; convert to Title Case (e.g. \"manoj k\" -> \"Manoj K\", \"PRIYA S\" -> \"Priya S\").\n- Email: trim spaces; convert to lowercase; otherwise leave unchanged.\n- Phone: trim spaces; otherwise leave unchanged.\n- Course: trim spaces; standardize to one of these labels, using these mappings only:\n    python (any case)                  -> Python\n    ml / machine learning (any case)   -> Machine Learning\n    data science (any case)            -> Data Science\n  If a value matches none of these, keep the original value trimmed.\n- Fee_Paid: trim spaces; standardize to \"Yes\" or \"No\" (any case of yes/no). Otherwise keep the original value.\n- City: trim spaces; convert to Title Case (e.g. \"coimbatore\" -> \"Coimbatore\", \"MADURAI\" -> \"Madurai\").\n- Enrolled_Date: trim spaces; keep the DD-MM-YYYY format exactly as given. Do not convert or reinterpret dates.\n\nOUTPUT\n- Return ONLY the cleansed data, in the same format as the input (CSV with the header row, or the same JSON structure if the input is JSON).\n- The header row must be: Student_ID,Name,Email,Phone,Course,Fee_Paid,City,Enrolled_Date\n- No explanations, comments, markdown fences or extra text.\n\nBEFORE RESPONDING, VERIFY\n- Output row count equals input row count.\n- Column count and order are unchanged.\n- No cell is empty. Every empty cell is NA.\n- No row has moved.\n\nDATA:\n{{ JSON.stringify($json) }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        448,
+        0
+      ],
+      "id": "8dee2d65-a480-4425-8362-5209b7c29344",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5.1",
+          "mode": "list",
+          "cachedResultName": "gpt-5.1"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        384,
+        208
+      ],
+      "id": "c7d150d2-74fe-4c79-9429-46d2ba92e81d",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "XJwWFwRu2QiSTuaO",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "=data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1472,
+        -96
+      ],
+      "id": "bbaa1733-74e1-4380-8817-885b7c3ab164",
+      "name": "Convert to File"
+    },
+    {
+      "parameters": {
+        "jsCode": "const na = v => (v === undefined || v === null || String(v).trim() === '') ? 'NA' : String(v).trim();\nconst title = s => s === 'NA' ? s : s.toLowerCase().replace(/\\b[a-z]/g, c => c.toUpperCase());\nconst courseMap = { 'python': 'Python', 'ml': 'Machine Learning', 'machine learning': 'Machine Learning', 'data science': 'Data Science' };\nconst feeMap = { 'yes': 'Yes', 'no': 'No' };\n\nconst originals = $('Extract from File').all();\n\nreturn $input.all().map((item, i) => {\n  let r;\n  try {\n    r = JSON.parse(String(item.json.text).replace(/```json|```/g, '').trim());\n  } catch (e) {\n    r = originals[i].json;   // fallback: keep the original row\n  }\n  const course = na(r.Course);\n  const fee = na(r.Fee_Paid);\n  const email = na(r.Email);\n  return {\n    json: {\n      Student_ID: na(r.Student_ID),\n      Name: title(na(r.Name)),\n      Email: email === 'NA' ? 'NA' : email.toLowerCase(),\n      Phone: na(r.Phone),\n      Course: course === 'NA' ? 'NA' : (courseMap[course.toLowerCase()] || course),\n      Fee_Paid: fee === 'NA' ? 'NA' : (feeMap[fee.toLowerCase()] || fee),\n      City: title(na(r.City)),\n      Enrolled_Date: na(r.Enrolled_Date)\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "id": "fbfc1215-d3e3-4299-a6a8-f8f8639e60b2",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1472,
+        64
+      ],
+      "id": "3787bc95-ede6-4f90-9e8f-40277b23d85c",
+      "name": "Convert to File1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "3ccca440-1c39-47da-979a-7a53499e31f3",
+              "leftValue": "={{ $json.City }}",
+              "rightValue": "Chennai",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "041ccdd8-dd57-474e-a166-5937731a7f98",
+              "leftValue": "={{ $json.Fee_Paid }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1024,
+        0
+      ],
+      "id": "b5464a89-5d7c-47fe-9135-9fb58dbf5785",
+      "name": "Chennai_fee_Paid"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ad145908-9b7a-4d14-bbbd-b11ffe0a7e76",
+              "leftValue": "={{ $json.Fee_Paid }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1248,
+        96
+      ],
+      "id": "41b929d2-e871-4a06-8c97-6d140cf7b680",
+      "name": "Fee_paid"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1472,
+        192
+      ],
+      "id": "12cbd50c-d271-4cb4-8e29-7ce87a1dda3b",
+      "name": "Convert to File2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Chennai_fee_Paid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        []
+      ]
+    },
+    "Chennai_fee_Paid": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fee_paid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fee_paid": {
+      "main": [
+        [
+          {
+            "node": "Convert to File1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Convert to File2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f1178a89-7864-43a8-a9f0-3e1c7f947c59",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "213c5cdcfe4790023828cf15249a5e48cf023d441444ec156cd52cc4042c926d"
+  },
+  "nodeGroups": [],
+  "id": "8ILdIUeCEmJ0SiNc",
+  "tags": []
+}

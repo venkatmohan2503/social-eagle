@@ -1,0 +1,181 @@
+{
+  "name": "ETL_Sales_data_cleansing",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "file_upload",
+        "formDescription": "Upload sales data",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "file_upload",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        0
+      ],
+      "id": "45a8db16-b9c0-473a-be36-ea5319b75b98",
+      "name": "On form submission",
+      "webhookId": "6693b9bc-b312-4711-aa49-43fc80ec5c68"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "file_upload",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "af8e0895-4282-4774-8918-7057282383dc",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Act as a Sales Data Cleaning Specialist.\n\nClean the following CSV record:\n\n{{ JSON.stringify($json) }}\n\nPerform these operations:\n\n1. Remove unnecessary whitespace.\n2. Standardize first and last names to Title Case.\n3. Convert emails to lowercase.\n4. Validate email addresses.\n5. Remove phone number formatting characters.\n6. Flag phone numbers that do not contain 10 digits.\n7. Standardize occupation names.\n8. Standardize service names.\n9. Convert duration into numeric days.\n10. Convert valid dates into YYYY-MM-DD.\n11. Flag completion dates earlier than request dates.\n12. Identify missing or invalid values.\n13. use the same naming convention for titles eg- first_name should be separated by \"_\" insread of spaces, any 2 words in header should be separated by \"_\"\n\nDo not invent missing information.\nDo not delete or ignore any data\n\nAdd:\n- data_quality_status\n- validation_errors\n- corrections_made\n\nReturn only valid JSON.\n",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        448,
+        0
+      ],
+      "id": "44f7c80a-c5f7-4040-8afc-b7d8180153bc",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        384,
+        208
+      ],
+      "id": "abfa7cc9-f2f8-4f94-a029-ec2bda054042",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "XJwWFwRu2QiSTuaO",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst results = [];\n\n// Ignore case, spaces and symbols in key names: \"First Name\" = \"first_name\"\nconst norm = k => String(k).toLowerCase().replace(/[^a-z0-9#]/g, \"\");\n\nconst FIELDS = {\n  \"First name\": [\"firstname\"],\n  \"last_name\": [\"lastname\"],\n  \"email ID\": [\"emailid\", \"email\", \"emailaddress\"],\n  \"phone#\": [\"phone#\", \"phone\", \"phonenumber\"],\n  \"Occupation\": [\"occupation\"],\n  \"service expected\": [\"serviceexpected\", \"service\"],\n  \"duration\": [\"duration\"],\n  \"date of request\": [\"dateofrequest\", \"requestdate\"],\n  \"expected completion date\": [\"expectedcompletiondate\", \"completiondate\"],\n};\nconst KNOWN = new Set(Object.values(FIELDS).flat());\n\n// A record is an object with at least 2 recognised field names\nconst isRecord = o => Object.keys(o).filter(k => KNOWN.has(norm(k))).length >= 2;\n\n// Pull complete {...} or [...] blocks out of free text\nfunction parseText(text) {\n  const found = [];\n  let depth = 0, start = -1, inString = false, escaped = false;\n  for (let i = 0; i < text.length; i++) {\n    const c = text[i];\n    if (inString) {\n      if (escaped) escaped = false;\n      else if (c === \"\\\\\") escaped = true;\n      else if (c === '\"') inString = false;\n    } else if (c === '\"' && depth > 0) inString = true;\n    else if (c === \"{\" || c === \"[\") { if (depth++ === 0) start = i; }\n    else if ((c === \"}\" || c === \"]\") && depth > 0 && --depth === 0) {\n      try { found.push(JSON.parse(text.slice(start, i + 1))); } catch (e) {}\n    }\n  }\n  return found;\n}\n\n// Search any input shape for records\nfunction findRecords(value) {\n  if (typeof value === \"string\") return parseText(value).flatMap(findRecords);\n  if (!value || typeof value !== \"object\") return [];\n  if (!Array.isArray(value) && isRecord(value)) return [value];\n  return Object.values(value).flatMap(findRecords);\n}\n\nfunction clean(record) {\n  const lookup = {};\n  for (const [k, v] of Object.entries(record)) lookup[norm(k)] = v;\n\n  const row = {};\n  for (const [name, aliases] of Object.entries(FIELDS)) {\n    const key = aliases.find(a => a in lookup);\n    row[name] = String(lookup[key] ?? \"\").trim();\n  }\n  row[\"email ID\"] = row[\"email ID\"].toLowerCase();\n  row[\"phone#\"] = row[\"phone#\"].replace(/\\D/g, \"\");\n  row.email_valid = /^[^\\s@]+@[^\\s@]+\\.[a-z]{2,}$/i.test(row[\"email ID\"]);\n  row.phone_valid = /^\\d{10}$/.test(row[\"phone#\"]);\n  return row;\n}\n\nfor (const item of items) {\n  const records = findRecords(item.json);\n  if (records.length) {\n    for (const r of records) results.push({ json: clean(r) });\n  } else {\n    // Never drop data silently: pass it through with a note\n    results.push({ json: { error: \"No record found\", raw: item.json } });\n  }\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "id": "7a2a4c0f-0ed0-452b-8bbb-373cb225272c",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.2,
+      "position": [
+        1024,
+        0
+      ],
+      "id": "5fccea36-daf1-4027-a02b-ce9321527fb0",
+      "name": "Convert to File"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "1b0a522f-8100-4ce9-b920-3e0f00e70173",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "213c5cdcfe4790023828cf15249a5e48cf023d441444ec156cd52cc4042c926d"
+  },
+  "nodeGroups": [],
+  "id": "I8ax38mSJeow6uCU",
+  "tags": []
+}
