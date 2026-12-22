@@ -1,6 +1,11 @@
 
 from langchain_openai import ChatOpenAI
+from dotenv import load_dotenv
+import os
+load_dotenv()
 
+myapi_key = os.getenv("OPENAI_API_KEY")
+my_langsmith_key = os.getenv("LANGSMITH_API_KEY")
 llm = ChatOpenAI(model="gpt-4o-mini")
 
 prompts = [
