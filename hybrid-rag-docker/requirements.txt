@@ -1,0 +1,10 @@
+requests
+beautifulsoup4
+markdownify
+langchain-core
+langchain-text-splitters
+langchain-openai
+python-dotenv
+langchain-chroma
+neo4j
+pydantic
