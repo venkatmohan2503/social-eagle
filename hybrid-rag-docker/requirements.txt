@@ -1,6 +1,7 @@
 requests
 beautifulsoup4
 markdownify
+streamlit
 langchain-core
 langchain-text-splitters
 langchain-openai
