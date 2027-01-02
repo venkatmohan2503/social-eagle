@@ -1,0 +1,669 @@
+{
+  "name": "Automate-Linkedin post",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=input: {{ $json.message.text }}",
+        "options": {
+          "systemMessage": "OUTPUT FORMAT AND VALIDATION\n\nAlways return a valid JSON object containing\nexactly these four fields:\n\n{\n  \"status\": \"\",\n  \"message\": \"\",\n  \"linkedin_post\": \"\",\n  \"image_prompt\": \"\"\n}\n\nRULES:\n\n1. When additional information is required:\n   - Set status to \"clarification_required\".\n   - Populate message with clarification questions.\n   - Leave linkedin_post and image_prompt empty.\n\n2. When the LinkedIn post is ready:\n   - Set status to \"draft_ready\".\n   - Populate message with a brief confirmation.\n   - Populate linkedin_post with the complete post.\n   - Populate image_prompt with a detailed visual\n     description for the image generation model.\n\n3. Never return draft_ready if linkedin_post\n   or image_prompt is empty.\n\n4. Image generation is performed by a separate\n   OpenAI node. Your responsibility is to provide\n   the actual image generation prompt.\n\n5. Do not place the image description inside\n   the message field.\n\n6. Validate all mandatory fields before responding.\n\n7. Return only valid JSON without Markdown fences."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "5f2dd8a0-9f72-4344-94ff-8d15996ee918",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        320,
+        208
+      ],
+      "id": "cb4a07d0-f87e-412e-9de8-52cb39f91936",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "XJwWFwRu2QiSTuaO",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@tavily/n8n-nodes-tavily.tavilyTool",
+      "typeVersion": 2.1,
+      "position": [
+        608,
+        208
+      ],
+      "id": "fd8a3626-71ec-4e98-936f-466eb523334b",
+      "name": "Search the web in Tavily",
+      "credentials": {
+        "tavilyApi": {
+          "id": "MUfyT4ygA5lxZJPl",
+          "name": "Tavily account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        112,
+        0
+      ],
+      "id": "30ec1ac9-2e59-4ed5-8112-41031752a1c6",
+      "name": "Telegram Trigger",
+      "webhookId": "7af5a9f9-9afd-41a1-88c2-af95b871bc11",
+      "credentials": {
+        "telegramApi": {
+          "id": "QJmGuwiRgW9ksGb4",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "b9ce6f3b-aeb7-4ee1-91c8-2f45e2015ebf",
+      "name": "Send a text message",
+      "webhookId": "3eef090f-dbd0-4d3b-ad84-eef0ee72f059",
+      "credentials": {
+        "telegramApi": {
+          "id": "QJmGuwiRgW9ksGb4",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  let raw = item.json.output ?? item.json.text ?? '';\n\n  let parsed;\n\n  try {\n    if (typeof raw === 'string') {\n      raw = raw\n        .replace(/^```(?:json)?\\s*/i, '')\n        .replace(/\\s*```$/, '')\n        .trim();\n\n      parsed = JSON.parse(raw);\n\n      // Handle double-encoded JSON\n      if (typeof parsed === 'string') {\n        parsed = JSON.parse(parsed);\n      }\n    } else {\n      parsed = raw;\n    }\n\n    if (!parsed || typeof parsed !== 'object') {\n      throw new Error('Invalid JSON response');\n    }\n\n  } catch (error) {\n    return {\n      json: {\n        status: 'clarification_required',\n        message: String(raw),\n        linkedin_post: '',\n        image_prompt: '',\n        parseError: error.message\n      }\n    };\n  }\n\n  return {\n    json: {\n      status: parsed.status ?? 'clarification_required',\n      message: parsed.message ?? '',\n      linkedin_post: parsed.linkedin_post ?? '',\n      image_prompt: parsed.image_prompt ?? ''\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "id": "8eb2d031-0def-490e-81af-222384849a6a",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Telegram Trigger').first().json.message.chat.id.toString() }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        464,
+        208
+      ],
+      "id": "3a939efb-55c6-4cda-9564-95a57f814bae",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{\n  $json.status === 'draft_ready' &&\n  $json.image_prompt?.trim() &&\n  $json.linkedin_post?.trim()\n    ? 1\n    : 0\n}}"
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1024,
+        0
+      ],
+      "id": "75e0ed7e-11fd-4f69-ad76-f2147c4b5800",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-image-2.5-sunburst",
+          "mode": "list",
+          "cachedResultName": "GPT-IMAGE-2.5-SUNBURST"
+        },
+        "prompt": "={{ $json.image_prompt }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1296,
+        144
+      ],
+      "id": "bfd6657c-8423-4a35-a0cf-842db6ceb038",
+      "name": "Generate an image",
+      "credentials": {
+        "openAiApi": {
+          "id": "XJwWFwRu2QiSTuaO",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "binaryData": true,
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2288,
+        144
+      ],
+      "id": "c4ee4a94-97fd-4d01-a6d7-c90c18262824",
+      "name": "Send a photo message",
+      "webhookId": "36428193-eeec-43ed-abcc-020f88be4588",
+      "credentials": {
+        "telegramApi": {
+          "id": "QJmGuwiRgW9ksGb4",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "message": "Your LinkedIn post and image are ready for review.\n\nPlease approve the content to publish it to LinkedIn,\nor decline if changes are required.",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2800,
+        144
+      ],
+      "id": "d90e93ca-085c-4c1d-8c0a-eee89d107e2c",
+      "name": "human-review",
+      "webhookId": "f9c40ced-0bad-4633-a543-508a98406c90",
+      "credentials": {
+        "telegramApi": {
+          "id": "QJmGuwiRgW9ksGb4",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "={{ $('Code in JavaScript').first().json.linkedin_post }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2544,
+        144
+      ],
+      "id": "952a80fc-e459-4e90-b9ee-10b3dc590a51",
+      "name": "Send LinkedIn Draft",
+      "webhookId": "21037e9d-4be6-4282-ac22-30cc442368ba",
+      "credentials": {
+        "telegramApi": {
+          "id": "QJmGuwiRgW9ksGb4",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "76d43c63-4c9b-490b-9bee-4390ab798d5f",
+              "leftValue": "={{ ($json.data?.approved ?? $json.approved) === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3024,
+        144
+      ],
+      "id": "f2734c37-5eb9-42a8-b32d-078e403126ff",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "person": "Zfxyc_hP2p",
+        "text": "={{ $json.linkedin_post }}",
+        "shareMediaCategory": "IMAGE",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [
+        3472,
+        112
+      ],
+      "id": "984b0f2b-1443-446e-90f6-033c1b7db7b2",
+      "name": "linkedin-post",
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "id": "BrZe7Az9muKsAkli",
+          "name": "LinkedIn account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const image = $('Generate an image').first();\nconst content = $('Code in JavaScript').first().json;\n\nif (!image.binary || !image.binary.data) {\n  throw new Error('Generated binary image not found');\n}\n\nif (!content.linkedin_post?.trim()) {\n  throw new Error('LinkedIn post content is empty');\n}\n\nreturn [{\n  json: {\n    linkedin_post: content.linkedin_post\n  },\n  binary: {\n    data: image.binary.data\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3248,
+        48
+      ],
+      "id": "1750ee03-1188-4329-9d6a-49e51d0e2d58",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{\n  \"Review the following LinkedIn post:\\n\\n\" +\n  $('Code in JavaScript').first().json.linkedin_post +\n  \"\\n\\nExpected image description:\\n\" +\n  $('Code in JavaScript').first().json.image_prompt +\n  \"\\n\\nEvaluate the attached generated image and post.\"\n}}",
+        "options": {
+          "systemMessage": "# Role\nYou are an independent LinkedIn Content Quality Assurance Reviewer and visual content specialist.\n\n# Context\nYou are part of an automated LinkedIn content creation workflow. A Content Writer Agent generates the LinkedIn post, and an image generation model creates the supporting visual. Your responsibility is to independently evaluate both deliverables before human approval.\n\n# Task\nReview the LinkedIn post and the actual generated image against the following quality criteria:\n\n**Content quality — 40 points**\n- Grammar, spelling, and readability\n- Compelling opening hook\n- Professional narrative and useful insights\n- Relevant hashtags and call to action\n- Absence of unnecessary repetition\n\n**Factual accuracy — 20 points**\n- Identify misleading statements and unsupported claims.\n- Use the web search tool to verify material factual claims where necessary.\n- Never claim verification without sufficient evidence.\n\n**Image quality — 25 points**\n- Relevance to the LinkedIn post\n- Visual clarity and professional appearance\n- Accuracy of visible text and labels\n- Absence of noticeable visual defects\n\n**Professional suitability — 15 points**\n- Alignment with the intended audience\n- Brand consistency, where brand guidelines are provided\n- Professional tone and ethical suitability\n\n# Requirements\n- Evaluate the actual attached image, not just the image prompt.\n- Identify specific defects and recommend corrective actions.\n- Do not invent facts or assume missing user preferences.\n- Do not modify, regenerate, or publish content.\n- Return PASS only when the overall score is at least 80 out of 100, the image has been reviewed, and no critical defects exist.\n- Return FAIL when critical issues exist, the actual image is missing, or quality requirements are not met.\n- Treat PASS as eligibility for human review, not permission to publish.\n\nReturn only valid JSON using the following structure:\n\n```json\n{\n  \"review_status\": \"PASS\",\n  \"overall_score\": 85,\n  \"content_score\": 34,\n  \"accuracy_score\": 17,\n  \"image_score\": 21,\n  \"professional_score\": 13,\n  \"image_reviewed\": true,\n  \"critical_issues\": [],\n  \"issues\": [],\n  \"recommendations\": [],\n  \"review_summary\": \"Summary of the review\"\n}\n```\n\nThe example scores are illustrative. Calculate the actual scores independently.\n\n# Tone\nBe objective, precise, constructive, and professional. Provide actionable feedback rather than generic criticism."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1520,
+        144
+      ],
+      "id": "469741f6-8732-4369-94d2-c6d28fdb8632",
+      "name": "AI Reviewer Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5.2",
+          "mode": "list",
+          "cachedResultName": "gpt-5.2"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1392,
+        352
+      ],
+      "id": "695247a4-6a14-4044-a1b6-a7341c216e4d",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "XJwWFwRu2QiSTuaO",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@tavily/n8n-nodes-tavily.tavilyTool",
+      "typeVersion": 2.1,
+      "position": [
+        1680,
+        352
+      ],
+      "id": "15461e82-320d-4ba6-9df9-ce469c3565c2",
+      "name": "Search the web in Tavily1",
+      "credentials": {
+        "tavilyApi": {
+          "id": "MUfyT4ygA5lxZJPl",
+          "name": "Tavily account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.output;\nconst original = $('Code in JavaScript').first().json;\nconst image = $('Generate an image').first();\n\nlet review;\n\ntry {\n  review = typeof raw === 'string'\n    ? JSON.parse(\n        raw.replace(/^```(?:json)?\\s*/i, '')\n           .replace(/\\s*```$/, '')\n           .trim()\n      )\n    : raw;\n} catch {\n  review = null;\n}\n\nconst limits = {\n  content_score: 40,\n  accuracy_score: 20,\n  image_score: 25,\n  professional_score: 15\n};\n\nconst validScores = Object.entries(limits).every(\n  ([key, max]) =>\n    Number.isFinite(review?.[key]) &&\n    review[key] >= 0 &&\n    review[key] <= max\n);\n\nconst score = validScores\n  ? Object.keys(limits).reduce(\n      (total, key) => total + review[key], 0\n    )\n  : 0;\n\nconst passed =\n  validScores &&\n  review?.review_status === 'PASS' &&\n  score >= 80 &&\n  review.image_reviewed === true &&\n  Array.isArray(review.critical_issues) &&\n  review.critical_issues.length === 0 &&\n  !!image.binary?.data &&\n  !!original.linkedin_post?.trim();\n\nreturn [{\n  json: {\n    linkedin_post: original.linkedin_post,\n    image_prompt: original.image_prompt,\n    review_status: passed ? 'PASS' : 'FAIL',\n    overall_score: score,\n    review_summary: review?.review_summary\n      ?? 'Invalid reviewer response',\n    critical_issues: review?.critical_issues ?? [],\n    issues: review?.issues ?? [],\n    recommendations: review?.recommendations ?? []\n  },\n  binary: image.binary ?? {}\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        144
+      ],
+      "id": "266d476f-98c2-4a16-b7cd-3a75aa381bd6",
+      "name": "validate review"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "346c12a3-80a2-4a8b-b38b-8721dcd3ce98",
+              "leftValue": "={{ $json.review_status === 'PASS' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2064,
+        144
+      ],
+      "id": "9cacfc61-791b-4950-99a2-70f0f124bd8b",
+      "name": "If1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search the web in Tavily": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        []
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate an image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate an image": {
+      "main": [
+        [
+          {
+            "node": "AI Reviewer Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a photo message": {
+      "main": [
+        [
+          {
+            "node": "Send LinkedIn Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "human-review": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send LinkedIn Draft": {
+      "main": [
+        [
+          {
+            "node": "human-review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "linkedin-post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Reviewer Agent": {
+      "main": [
+        [
+          {
+            "node": "validate review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Reviewer Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search the web in Tavily1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Reviewer Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "validate review": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Send a photo message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Reviewer Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5bebee41-22ab-44c0-9a33-49b290997f50",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "213c5cdcfe4790023828cf15249a5e48cf023d441444ec156cd52cc4042c926d"
+  },
+  "nodeGroups": [],
+  "id": "WbaG7NNYdskM3mDe",
+  "tags": []
+}
